@@ -1,0 +1,577 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sympl playground</title>
+<meta name="description" content="Run Sympl programs in the browser and see the output, MIPS64 instructions, and binary/hex machine code.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%232440E6'/%3E%3Cpath d='M22 14h-8v36h8M42 14h8v36h-8' fill='none' stroke='white' stroke-width='6' stroke-linecap='square'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#EEF1F7; --panel:#FFFFFF; --ink:#141B2D; --muted:#5B6578; --line:#D6DCE8; --gutter:#F5F7FB;
+  --accent:#2440E6; --accent-ink:#FFFFFF;
+  --err:#B42318; --err-bg:#FDECEA; --warn:#8A5A00; --warn-bg:#FFF4DB; --ok:#14733B; --ok-bg:#E3F5EA;
+  --f-op:#6D32D6; --f-rs:#0B7A7C; --f-rt:#C2410C; --f-rd:#1D4ED8; --f-sh:#6B7280; --f-fn:#A21CAF;
+  --sans:"Bricolage Grotesque", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono:"JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#0E1322; --panel:#161D31; --ink:#E7EBF5; --muted:#97A2BA; --line:#273049; --gutter:#121828;
+    --accent:#7C93FF; --accent-ink:#0E1322;
+    --err:#FF8A7A; --err-bg:#3A1A1A; --warn:#F2C26B; --warn-bg:#35290F; --ok:#6FD79A; --ok-bg:#12301F;
+    --f-op:#B79CFF; --f-rs:#5FD3D5; --f-rt:#FFA36B; --f-rd:#8EB0FF; --f-sh:#A3ADC2; --f-fn:#F09BF3;
+    color-scheme: dark;
+  }
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--sans);display:flex;flex-direction:column;min-height:100vh}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+header{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between;padding:18px 24px 14px}
+.brand h1{margin:0;font-size:30px;line-height:1;font-weight:700;letter-spacing:-.02em}
+.brand h1 .br{color:var(--accent);font-weight:600}
+.brand p{margin:6px 0 0;color:var(--muted);max-width:60ch}
+.actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.btn{border:1px solid var(--line);background:var(--panel);padding:8px 14px;border-radius:6px;cursor:pointer;font-weight:600}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn.small{padding:4px 10px;font-weight:500;font-size:13px}
+.fname{color:var(--muted);font:13px var(--mono);max-width:22ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:16px;padding:0 24px 16px;min-height:560px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.panel-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line);min-height:46px}
+.panel-head h2{margin:0;font-size:15px;font-weight:600}
+
+/* editor */
+.editor{flex:1;display:flex;min-height:0;font:14px/22px var(--mono)}
+.editor:focus-within{box-shadow:inset 0 0 0 2px var(--accent)}
+.editor.drag{box-shadow:inset 0 0 0 2px var(--accent);background:var(--gutter)}
+.gutter{padding:12px 10px 40px 12px;text-align:right;color:var(--muted);background:var(--gutter);border-right:1px solid var(--line);overflow:hidden;user-select:none;min-width:3.4em}
+.gutter div{height:22px;padding-right:2px;border-radius:3px}
+.gutter .err{background:var(--err-bg);color:var(--err);font-weight:600}
+.gutter .warn{background:var(--warn-bg);color:var(--warn);font-weight:600}
+#src{flex:1;min-width:0;border:0;resize:none;outline:0;background:transparent;color:var(--ink);padding:12px;font:inherit;white-space:pre;overflow:auto;tab-size:4}
+details.ref{border-top:1px solid var(--line);padding:8px 12px;font-size:13px}
+details.ref summary{cursor:pointer;font-weight:600}
+details.ref pre{margin:8px 0 2px;font:12.5px/1.6 var(--mono);color:var(--muted);white-space:pre-wrap}
+
+/* results */
+.tabs{display:flex;gap:4px}
+.tab{border:0;background:transparent;padding:6px 12px;border-radius:6px;cursor:pointer;font-weight:600;color:var(--muted);display:inline-flex;gap:6px;align-items:center}
+.tab[aria-selected="true"]{background:var(--ink);color:var(--panel)}
+.tab:not([aria-selected="true"]):hover{color:var(--ink)}
+.badge{font:600 11px var(--mono);background:var(--err);color:var(--panel);border-radius:9px;padding:0 6px;line-height:17px}
+.view{flex:1;min-height:0;overflow:auto;padding:12px 14px;font:13.5px/1.65 var(--mono)}
+.view[hidden]{display:none}
+.ln{white-space:pre-wrap;word-break:break-word}
+.ln.err,.ln.warn{padding:1px 8px;border-radius:4px;margin:2px 0;cursor:pointer}
+.ln.err{background:var(--err-bg);color:var(--err)}
+.ln.warn{background:var(--warn-bg);color:var(--warn)}
+.status{margin-top:14px;padding:8px 10px;border-radius:6px;font-weight:500}
+.status.ok{background:var(--ok-bg);color:var(--ok)}
+.status.bad{background:var(--err-bg);color:var(--err)}
+.empty{color:var(--muted);font-family:var(--sans);font-size:14px;line-height:1.5;max-width:52ch}
+.dir{color:var(--muted)}
+.ind{padding-left:2.2em}
+.note{color:var(--muted);font-style:italic}
+.foot{margin-top:16px;color:var(--muted);font:13px/1.5 var(--sans);max-width:62ch}
+
+/* binary rows */
+.brow{display:grid;grid-template-columns:1.6em max-content 6.2em max-content;gap:0 14px;white-space:nowrap;align-items:baseline}
+.brow .t{color:var(--muted);font-weight:500}
+.bits span{margin-right:.55ch}
+.bits .op{color:var(--f-op)} .bits .rs{color:var(--f-rs)} .bits .rt{color:var(--f-rt)}
+.bits .rd{color:var(--f-rd)} .bits .sh{color:var(--f-sh)} .bits .fn{color:var(--f-fn)}
+.hex{font-weight:500}
+.ins{color:var(--muted)}
+.legend{margin-top:18px;font:12.5px/1.8 var(--sans);color:var(--muted)}
+.legend div{display:flex;flex-wrap:wrap;gap:2px 14px}
+.legend b{color:var(--ink);font-weight:600;min-width:6.5em}
+.legend .op{color:var(--f-op)} .legend .rs{color:var(--f-rs)} .legend .rt{color:var(--f-rt)}
+.legend .rd{color:var(--f-rd)} .legend .sh{color:var(--f-sh)} .legend .fn{color:var(--f-fn)}
+.legend span{font-family:var(--mono);font-weight:500}
+
+footer{padding:0 24px 18px;color:var(--muted);font-size:13px}
+
+@media (max-width:900px){
+  main{grid-template-columns:1fr}
+  .panel{min-height:440px}
+  header{padding:16px}
+  main,footer{padding-left:16px;padding-right:16px}
+}
+@media (prefers-reduced-motion:no-preference){
+  .view{animation:swap .18s ease-out}
+  @keyframes swap{from{opacity:.4}to{opacity:1}}
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <h1><span class="br">[</span> Sympl <span class="br">]</span></h1>
+    <p>Paste or upload a .txt program, then run it. You get the program output, the MIPS64 instructions, and the binary and hex machine code.</p>
+  </div>
+  <div class="actions">
+    <span class="fname" id="fname" title=""></span>
+    <input type="file" id="file" accept=".txt,text/plain" hidden>
+    <button class="btn" id="btnUpload" type="button">Upload .txt</button>
+    <button class="btn" id="btnSample" type="button">Load sample</button>
+    <button class="btn primary" id="btnRun" type="button" title="Run (Ctrl+Enter)">Run</button>
+  </div>
+</header>
+
+<main>
+  <section class="panel" aria-label="Source code">
+    <div class="panel-head"><h2>Source</h2><span class="fname" id="cursorInfo"></span></div>
+    <div class="editor" id="editor">
+      <div class="gutter" id="gutter" aria-hidden="true"></div>
+      <textarea id="src" spellcheck="false" autocomplete="off" autocapitalize="off" wrap="off" aria-label="Sympl source code"></textarea>
+    </div>
+    <details class="ref">
+      <summary>Sympl syntax</summary>
+<pre>A program is wrapped in [ ]. Declarations come first, then statements.
+
+# a = 10;          integer variable (# type)
+text name = "Hi";  text variable
+a = a + 1;         assignment
+show a * 2;        print an integer, text variable or string
+
+Operators: + - * /  and ( ).  No unary minus.
+Strings may use letters, digits, space and ! ? . , ; : + * / = ( ) _ -
+Identifiers start with a letter, then letters, digits or _.</pre>
+    </details>
+  </section>
+
+  <section class="panel" aria-label="Results">
+    <div class="panel-head">
+      <div class="tabs" role="tablist" aria-label="Result views">
+        <button class="tab" role="tab" id="tab-out" aria-controls="view-out" aria-selected="true" type="button">Output <span class="badge" id="badge" hidden></span></button>
+        <button class="tab" role="tab" id="tab-mips" aria-controls="view-mips" aria-selected="false" tabindex="-1" type="button">MIPS64</button>
+        <button class="tab" role="tab" id="tab-bin" aria-controls="view-bin" aria-selected="false" tabindex="-1" type="button">Binary and hex</button>
+      </div>
+      <button class="btn small" id="btnCopy" type="button">Copy</button>
+    </div>
+    <div class="view" id="view-out" role="tabpanel" aria-labelledby="tab-out" tabindex="0"></div>
+    <div class="view" id="view-mips" role="tabpanel" aria-labelledby="tab-mips" tabindex="0" hidden></div>
+    <div class="view" id="view-bin" role="tabpanel" aria-labelledby="tab-bin" tabindex="0" hidden></div>
+  </section>
+</main>
+
+<footer>Sympl · CSC 112 – BJFN1 · Achilles Mohan M. Mella. Everything runs in your browser; nothing is uploaded.</footer>
+
+<noscript><p style="padding:0 24px">This page needs JavaScript to run Sympl programs.</p></noscript>
+
+<script>
+/* ============================================================
+   SYMPL interpreter - JavaScript port of sympl.l + sympl.y
+   Same scanner rules, grammar, error messages and MIPS64 output.
+   ============================================================ */
+// <interp>
+function runSympl(src) {
+  const lines = [];            // {kind:'out'|'err'|'warn', text, line}
+  let errorCount = 0, lineNo = 1, lastText = '', pos = 0, la = null;
+  const n = src.length;
+
+  /* ---------- interpreter state ---------- */
+  const symtab = [];
+  let dataOffset = 0, curType = 0, nextReg = 1, regOverflow = false;
+  const code = [];             // {text, isIns, word}
+
+  const RTYPE = (rs, rt, rd, fn) => (((rs << 21) | (rt << 16) | (rd << 11) | fn) >>> 0);
+  const ITYPE = (op, rs, rt, imm) => (((op << 26) | (rs << 21) | (rt << 16) | (imm & 0xFFFF)) >>> 0);
+  const addIns  = (word, text) => { if (code.length < 3000) code.push({ text, isIns: true,  word }); };
+  const addNote = (text)       => { if (code.length < 3000) code.push({ text, isIns: false, word: 0 }); };
+  const allocReg = () => { let r = nextReg++; if (r > 25) { regOverflow = true; r = 25; } return r; };
+  const freeReg  = () => { if (nextReg > 1) nextReg--; };
+
+  /* ---------- error reporting ---------- */
+  const semError = (msg) => { lines.push({ kind: 'err', text: `LINE ${lineNo}: Error (${msg})`, line: lineNo }); errorCount++; };
+  const lexError = (msg, text) => { lines.push({ kind: 'err', text: `LINE ${lineNo}: Error (${msg}: ${text})`, line: lineNo }); errorCount++; };
+  const SYNTAX = { syntax: true };
+  const syntaxError = () => {
+    lines.push({ kind: 'err', text: `LINE ${lineNo}: Syntax error near '${lastText}'`, line: lineNo });
+    errorCount++;
+    throw SYNTAX;
+  };
+
+  /* ---------- scanner (sympl.l) ---------- */
+  const reId = /[a-zA-Z][a-zA-Z0-9_]*/y, reNum = /[0-9]+/y;
+  const reStrOk = /"[a-zA-Z0-9 !?.,;:+*\/=()_-]*"/y, reStrBad = /"[^"\n]*"/y, reStrOpen = /"[^"\n]*/y;
+  const match = (re) => { re.lastIndex = pos; const m = re.exec(src); return m ? m[0] : null; };
+
+  function scan() {
+    for (;;) {
+      if (pos >= n) { lastText = ''; return { type: 'EOF' }; }
+      const c = src[pos];
+      if (c === ' ' || c === '\t' || c === '\r') { pos++; continue; }
+      if (c === '\n') { pos++; lineNo++; continue; }
+      let t;
+      if ((t = match(reId)) !== null) {
+        pos += t.length; lastText = t;
+        if (t === 'show') return { type: 'SHOW' };
+        if (t === 'text') return { type: 'TEXT' };
+        return { type: 'ID', str: t };
+      }
+      if ((t = match(reNum)) !== null) {
+        pos += t.length; lastText = t;
+        let v = Number(t);
+        if (t.length > 9 && BigInt(t) > 2147483647n) { lexError('Integer is too large', t); v = 0; }
+        return { type: 'INTEGER', num: v };
+      }
+      if (c === '"') {
+        if ((t = match(reStrOk)) !== null) { pos += t.length; lastText = t; return { type: 'STRING', str: t.slice(1, -1) }; }
+        if ((t = match(reStrBad)) !== null) { pos += t.length; lastText = t; lexError('Invalid character inside string', t); continue; }
+        t = match(reStrOpen); pos += t.length; lastText = t; lexError('Unterminated string', t); continue;
+      }
+      if (c === '#') { pos++; lastText = c; return { type: 'HASH' }; }
+      if ('[]();=+*/-'.includes(c)) { pos++; lastText = c; return { type: c }; }
+      const ch = String.fromCodePoint(src.codePointAt(pos));
+      pos += ch.length; lastText = ch; lexError('Invalid character', ch);
+    }
+  }
+  const peek = () => (la || (la = scan()));
+  const next = () => { const t = peek(); la = null; return t; };
+  const expect = (type) => { if (peek().type !== type) syntaxError(); return next(); };
+
+  /* ---------- symbol table + code generation (sympl.y) ---------- */
+  const intVal = (num) => ({ isStr: 0, num, str: null, reg: 0 });
+  const findSym = (name) => symtab.find(s => s.name === name) || null;
+
+  function assignTo(s, v) {
+    if (s.isStr !== v.isStr) {
+      semError(`Type mismatch: '${s.name}' is ${s.isStr ? 'text' : '#'} but the value is ${v.isStr ? 'text' : '#'}`);
+      return;
+    }
+    s.init = 1;
+    if (s.isStr) { s.str = v.str ? v.str : ''; }
+    else { s.num = v.num; addIns(ITYPE(0x3F, 0, v.reg, s.offset), `sd r${v.reg}, ${s.name}(r0)`); }
+  }
+  function declareVar(name, isStr, hasInit, v) {
+    if (findSym(name)) { semError(`Variable '${name}' is already declared`); return; }
+    if (symtab.length >= 200) { semError('Too many variables'); return; }
+    const s = { name: name.slice(0, 63), isStr, num: 0, str: '', init: 0, offset: -1 };
+    symtab.push(s);
+    if (!isStr) { s.offset = dataOffset; dataOffset += 8; }
+    if (hasInit) assignTo(s, v);
+  }
+  function assignVar(name, v) {
+    const s = findSym(name);
+    if (!s) { semError(`Variable '${name}' is not declared`); return; }
+    assignTo(s, v);
+  }
+  function getVar(name) {
+    const s = findSym(name);
+    const v = intVal(0);
+    if (!s) { semError(`Variable '${name}' is not declared`); return v; }
+    if (!s.init) lines.push({ kind: 'warn', text: `LINE ${lineNo}: Warning ('${name}' has no value yet, using the default)`, line: lineNo });
+    if (s.isStr) { v.isStr = 1; v.str = s.str; return v; }
+    v.num = s.num;
+    v.reg = allocReg();
+    addIns(ITYPE(0x37, 0, v.reg, s.offset), `ld r${v.reg}, ${s.name}(r0)`);
+    return v;
+  }
+  function intLiteral(num) {
+    const v = intVal(num);
+    v.reg = allocReg();
+    if (num <= 32767) {
+      addIns(ITYPE(0x19, 0, v.reg, num), `daddiu r${v.reg}, r0, #${num}`);
+    } else {
+      addIns(ITYPE(0x0F, 0, v.reg, (num >> 16) & 0xFFFF), `lui r${v.reg}, #${(num >> 16) & 0xFFFF}`);
+      addIns(ITYPE(0x0D, v.reg, v.reg, num & 0xFFFF), `ori r${v.reg}, r${v.reg}, #${num & 0xFFFF}`);
+    }
+    return v;
+  }
+  function binop(op, a, b) {
+    const r = intVal(0);
+    if (a.isStr || b.isStr) { semError(`Operator '${op}' needs # (integer) values, not text`); return r; }
+    r.reg = a.reg;
+    switch (op) {
+      case '+': r.num = (a.num + b.num) | 0;
+        addIns(RTYPE(a.reg, b.reg, a.reg, 0x2D), `daddu r${a.reg}, r${a.reg}, r${b.reg}`); break;
+      case '-': r.num = (a.num - b.num) | 0;
+        addIns(RTYPE(a.reg, b.reg, a.reg, 0x2F), `dsubu r${a.reg}, r${a.reg}, r${b.reg}`); break;
+      case '*': r.num = Math.imul(a.num, b.num);
+        addIns(RTYPE(a.reg, b.reg, 0, 0x1C), `dmult r${a.reg}, r${b.reg}`);
+        addIns(RTYPE(0, 0, a.reg, 0x12), `mflo r${a.reg}`); break;
+      case '/':
+        if (b.num === 0) { semError('Division by zero'); r.num = 0; } else { r.num = (a.num / b.num) | 0; }
+        addIns(RTYPE(a.reg, b.reg, 0, 0x1E), `ddiv r${a.reg}, r${b.reg}`);
+        addIns(RTYPE(0, 0, a.reg, 0x12), `mflo r${a.reg}`); break;
+    }
+    freeReg();
+    return r;
+  }
+  function showValue(v) {
+    lines.push({ kind: 'out', text: v.isStr ? (v.str || '') : String(v.num), line: 0 });
+    if (!v.isStr) addNote(`; show -> value is in r${v.reg}`);
+  }
+
+  /* ---------- parser (grammar from sympl.y) ---------- */
+  function parseFactor() {
+    const t = peek();
+    if (t.type === '(') { next(); const v = parseExpr(); expect(')'); return v; }
+    if (t.type === 'ID') { next(); return getVar(t.str); }
+    if (t.type === 'INTEGER') { next(); return intLiteral(t.num); }
+    return syntaxError();
+  }
+  function parseTerm() {
+    let v = parseFactor();
+    for (;;) {
+      const t = peek();
+      if (t.type !== '*' && t.type !== '/') return v;
+      next(); const r = parseFactor(); v = binop(t.type, v, r);
+    }
+  }
+  function parseExpr() {
+    let v = parseTerm();
+    for (;;) {
+      const t = peek();
+      if (t.type !== '+' && t.type !== '-') return v;
+      next(); const r = parseTerm(); v = binop(t.type, v, r);
+    }
+  }
+  function parseValue() {
+    const t = peek();
+    if (t.type === 'STRING') { next(); return { isStr: 1, num: 0, str: t.str, reg: 0 }; }
+    return parseExpr();
+  }
+  function parseDeclaration() {
+    curType = next().type === 'TEXT' ? 1 : 0;
+    const id = peek();
+    if (id.type !== 'ID') syntaxError();
+    next();
+    if (peek().type === '=') { next(); const v = parseValue(); declareVar(id.str, curType, 1, v); }
+    else declareVar(id.str, curType, 0, intVal(0));
+    expect(';');
+    nextReg = 1;
+  }
+  function parseStatement() {
+    const t = next();
+    if (t.type === 'ID') {
+      expect('='); const v = parseValue(); expect(';');
+      assignVar(t.str, v); nextReg = 1;
+    } else {
+      const v = parseValue(); expect(';');
+      showValue(v); nextReg = 1;
+    }
+  }
+  function parseProgram() {
+    expect('[');
+    while (peek().type === 'HASH' || peek().type === 'TEXT') parseDeclaration();
+    while (peek().type === 'ID' || peek().type === 'SHOW') parseStatement();
+    expect(']');
+    if (peek().type !== 'EOF') syntaxError();
+  }
+
+  let rc = 0;
+  try { parseProgram(); } catch (e) { if (e !== SYNTAX) throw e; rc = 1; }
+
+  const ok = rc === 0 && errorCount === 0;
+  const status = ok ? 'Program finished with no errors.' : `Program finished with ${errorCount} error(s).`;
+  return {
+    lines, errorCount, ok, status, regOverflow,
+    data: symtab.filter(s => !s.isStr).map(s => s.name),
+    code
+  };
+}
+// </interp>
+
+/* ============================================================
+   UI
+   ============================================================ */
+const SAMPLE = `[
+# a = 10;
+# b = 5;
+# total;
+text name = "Achilles";
+total = a + b * 2;
+show total;
+show name;
+show "Hello, World!";
+show (a - b) / 5;
+a = a + 1;
+show a;
+]
+`;
+const $ = (id) => document.getElementById(id);
+const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const R_OPS = ['daddu', 'dsubu', 'dmult', 'ddiv', 'mflo'];
+const LINE_H = 22;
+
+const ta = $('src'), gutter = $('gutter');
+let marks = new Map();       // line -> 'err' | 'warn'
+let plain = { out: '', mips: '', bin: '' };
+let activeTab = 'out';
+
+/* ----- editor gutter ----- */
+function renderGutter() {
+  const count = ta.value.split('\n').length;
+  let h = '';
+  for (let i = 1; i <= count; i++) h += `<div${marks.has(i) ? ` class="${marks.get(i)}"` : ''}>${i}</div>`;
+  gutter.innerHTML = h;
+  gutter.scrollTop = ta.scrollTop;
+}
+ta.addEventListener('scroll', () => { gutter.scrollTop = ta.scrollTop; });
+ta.addEventListener('input', () => { marks = new Map(); renderGutter(); });
+function updateCursor() {
+  const before = ta.value.slice(0, ta.selectionStart).split('\n');
+  $('cursorInfo').textContent = `Ln ${before.length}, Col ${before[before.length - 1].length + 1}`;
+}
+['keyup', 'click', 'focus'].forEach(e => ta.addEventListener(e, updateCursor));
+
+function gotoLine(n) {
+  const ls = ta.value.split('\n');
+  let start = 0;
+  for (let i = 0; i < n - 1 && i < ls.length; i++) start += ls[i].length + 1;
+  ta.focus();
+  ta.setSelectionRange(start, start + (ls[n - 1] || '').length);
+  ta.scrollTop = Math.max(0, (n - 4) * LINE_H);
+  updateCursor();
+}
+
+/* ----- run + render ----- */
+function run() {
+  const res = runSympl(ta.value);
+
+  marks = new Map();
+  for (const l of res.lines) {
+    if (l.kind === 'err') marks.set(l.line, 'err');
+    else if (l.kind === 'warn' && !marks.has(l.line)) marks.set(l.line, 'warn');
+  }
+  renderGutter();
+
+  /* Output */
+  let h = '', p = [];
+  for (const l of res.lines) {
+    const jump = l.kind !== 'out' && l.line ? ` data-line="${l.line}" role="button" tabindex="0" title="Go to line ${l.line}"` : '';
+    h += `<div class="ln ${l.kind}"${jump}>${esc(l.text)}</div>`;
+    p.push(l.text);
+  }
+  if (!res.lines.length) h += '<div class="empty">The program ran and printed nothing.</div>';
+  h += `<div class="status ${res.ok ? 'ok' : 'bad'}">${esc(res.status)}</div>`;
+  p.push('', res.status);
+  $('view-out').innerHTML = h;
+  plain.out = p.join('\n');
+  const badge = $('badge');
+  badge.hidden = res.errorCount === 0;
+  badge.textContent = res.errorCount;
+
+  /* MIPS64 + binary */
+  let skip = '';
+  if (!res.ok) skip = 'Skipped because the program has errors. Fix the errors listed in the Output tab, then run again.';
+  else if (res.regOverflow) skip = 'An expression is too deep to translate (more than 25 registers). Split it into smaller statements.';
+
+  if (skip) {
+    $('view-mips').innerHTML = `<p class="empty">${esc(skip)}</p>`;
+    $('view-bin').innerHTML = `<p class="empty">${esc(skip)}</p>`;
+    plain.mips = plain.bin = skip;
+  } else {
+    const noteText = 'Text variables and string output are handled by the interpreter only and are not translated to MIPS64.';
+    let m = '<div class="dir">.data</div>', mp = ['        .data'];
+    if (!res.data.length) m += '<div class="ind note">no integer variables</div>';
+    for (const name of res.data) { m += `<div class="ind">${esc(name)}: .dword 0</div>`; mp.push(`                ${name}: .dword 0`); }
+    m += '<div class="dir" style="margin-top:12px">.code</div>'; mp.push('', '        .code');
+    for (const c of res.code) { m += `<div class="ind${c.isIns ? '' : ' note'}">${esc(c.text)}</div>`; mp.push(`                ${c.text}`); }
+    m += `<p class="foot">${noteText}</p>`;
+    mp.push('', '  Note: ' + noteText);
+    $('view-mips').innerHTML = m;
+    plain.mips = mp.join('\n');
+
+    let b = '', bp = [];
+    for (const c of res.code) {
+      if (!c.isIns) continue;
+      const bits = c.word.toString(2).padStart(32, '0');
+      const isR = R_OPS.includes(c.text.split(' ')[0]);
+      const cuts = isR ? [[0, 6, 'op'], [6, 11, 'rs'], [11, 16, 'rt'], [16, 21, 'rd'], [21, 26, 'sh'], [26, 32, 'fn']]
+                       : [[0, 6, 'op'], [6, 11, 'rs'], [11, 16, 'rt'], [16, 32, 'rd']];
+      const hex = c.word.toString(16).toUpperCase().padStart(8, '0');
+      b += `<div class="brow"><span class="t">${isR ? 'R' : 'I'}</span><span class="bits">${cuts.map(([s, e, k]) => `<span class="${k}">${bits.slice(s, e)}</span>`).join('')}</span><span class="hex">${hex}</span><span class="ins">${esc(c.text)}</span></div>`;
+      bp.push(`        ${bits}  |  ${hex}    ${c.text}`);
+    }
+    if (!b) b = '<p class="empty">No instructions were generated.</p>';
+    b += `<div class="legend">
+      <div><b>R-type</b><span class="op">opcode</span><span class="rs">rs</span><span class="rt">rt</span><span class="rd">rd</span><span class="sh">shamt</span><span class="fn">funct</span></div>
+      <div><b>I-type</b><span class="op">opcode</span><span class="rs">rs</span><span class="rt">rt</span><span class="rd">immediate</span></div>
+    </div>`;
+    $('view-bin').innerHTML = b;
+    plain.bin = bp.join('\n');
+  }
+}
+
+/* ----- tabs ----- */
+const TABS = ['out', 'mips', 'bin'];
+function selectTab(name, focus) {
+  activeTab = name;
+  for (const t of TABS) {
+    const sel = t === name;
+    $('tab-' + t).setAttribute('aria-selected', sel);
+    $('tab-' + t).tabIndex = sel ? 0 : -1;
+    $('view-' + t).hidden = !sel;
+  }
+  if (focus) $('tab-' + name).focus();
+}
+TABS.forEach((t, i) => {
+  $('tab-' + t).addEventListener('click', () => selectTab(t));
+  $('tab-' + t).addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowRight') selectTab(TABS[(i + 1) % 3], true);
+    if (e.key === 'ArrowLeft') selectTab(TABS[(i + 2) % 3], true);
+  });
+});
+
+/* jump from an error line to the source */
+$('view-out').addEventListener('click', (e) => {
+  const el = e.target.closest('[data-line]');
+  if (el) gotoLine(Number(el.dataset.line));
+});
+$('view-out').addEventListener('keydown', (e) => {
+  const el = e.target.closest('[data-line]');
+  if (el && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); gotoLine(Number(el.dataset.line)); }
+});
+
+/* ----- buttons, files, shortcuts ----- */
+function setName(name) { $('fname').textContent = name; $('fname').title = name; }
+function loadText(text, name) {
+  ta.value = text.replace(/\r\n/g, '\n');
+  ta.scrollTop = 0; ta.scrollLeft = 0;
+  setName(name);
+  run();
+}
+$('btnRun').addEventListener('click', run);
+$('btnSample').addEventListener('click', () => loadText(SAMPLE, 'sample.txt'));
+$('btnUpload').addEventListener('click', () => $('file').click());
+$('file').addEventListener('change', async (e) => {
+  const f = e.target.files[0];
+  if (f) loadText(await f.text(), f.name);
+  e.target.value = '';
+});
+const editor = $('editor');
+['dragenter', 'dragover'].forEach(ev => editor.addEventListener(ev, (e) => { e.preventDefault(); editor.classList.add('drag'); }));
+['dragleave', 'drop'].forEach(ev => editor.addEventListener(ev, (e) => { e.preventDefault(); editor.classList.remove('drag'); }));
+editor.addEventListener('drop', async (e) => {
+  const f = e.dataTransfer.files[0];
+  if (f) loadText(await f.text(), f.name);
+});
+$('btnCopy').addEventListener('click', async () => {
+  const btn = $('btnCopy');
+  try { await navigator.clipboard.writeText(plain[activeTab]); btn.textContent = 'Copied'; }
+  catch { btn.textContent = 'Copy failed'; }
+  setTimeout(() => { btn.textContent = 'Copy'; }, 1400);
+});
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); run(); }
+});
+
+loadText(SAMPLE, 'sample.txt');
+</script>
+</body>
+</html>
